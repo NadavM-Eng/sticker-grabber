@@ -14,6 +14,9 @@ its own apart from fetching the image you picked.
 
 Reload tabs that were already open, or the right-click menu will only see plain images in them.
 
+To have Brave load it on every start without the extensions page, run
+`tools/add-to-brave-shortcuts.ps1` (adds `--load-extension` to Brave's shortcuts; `-Remove` undoes it).
+
 ## Grab something
 
 - **Right-click, "Make sticker from this…"** on any image or video. It also works when the site covers
