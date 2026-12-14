@@ -4,6 +4,7 @@ import { PRESETS } from './lib/presets.js';
 import { runPreset } from './lib/exporter.js';
 import { makeZip } from './lib/zip.js';
 import { formatBytes } from './lib/util.js';
+import { sendStickerToWhatsApp, showWhatsAppTab } from './lib/whatsapp.js';
 
 const $ = (id) => document.getElementById(id);
 const hasChrome = typeof chrome !== 'undefined' && !!chrome.runtime?.id;
@@ -134,7 +135,9 @@ async function loadFromLocation() {
       return banner('Nothing usable under the cursor. Use the toolbar button to list the page, or “Pick on page”.');
     }
     if (job.tooBig) return banner('That image is embedded in the page and too large to pass along. Save it and open the file here.');
-    return loadUrl(job.url, job);
+    await loadUrl(job.url, job);
+    if (job.auto === 'whatsapp' && state.src) enqueue(PRESETS.find((p) => p.id === 'whatsapp'), sendOne);
+    return;
   }
   if (query.get('src')) return loadUrl(new URL(query.get('src'), location.href).href, null);
 }
@@ -488,7 +491,9 @@ function buildCards() {
     const head = el('div', 'tile-head');
     const titles = el('div');
     titles.append(el('h2', null, preset.name), el('div', 'meta', spec ? limitText(spec) : 'Needs an animation'));
-    const button = el('button', 'pill', 'Export');
+    // WhatsApp gets the one-click path: export, then straight into WhatsApp.
+    const sender = preset.id === 'whatsapp' && hasChrome;
+    const button = el('button', sender ? 'pill primary' : 'pill', sender ? 'Send to WhatsApp' : 'Export');
     button.type = 'button';
     button.disabled = !spec;
     head.append(titles, button);
@@ -502,8 +507,8 @@ function buildCards() {
 
     root.append(head, body, details);
     host.append(root);
-    state.cards.set(preset.id, { root, button, body });
-    button.addEventListener('click', () => enqueue(preset));
+    state.cards.set(preset.id, { root, button, body, sender });
+    button.addEventListener('click', () => enqueue(preset, sender ? sendOne : exportOne));
   }
 }
 
@@ -516,7 +521,7 @@ function showResult(preset, result) {
 
   card.root.classList.remove('stale');
   card.root.classList.toggle('over', !result.fits);
-  card.button.textContent = 'Export again';
+  if (!card.sender) card.button.textContent = 'Export again';
   card.body.textContent = '';
 
   const res = el('div', 'res');
@@ -608,10 +613,52 @@ async function exportOne(preset) {
   }
 }
 
-function enqueue(preset) {
+async function sendOne(preset) {
+  const card = state.cards.get(preset.id);
+  let entry = state.results.get(preset.id);
+  if (!entry || card.root.classList.contains('stale')) {
+    if (!(await exportOne(preset))) return null;
+    entry = state.results.get(preset.id);
+  }
+  card.body.querySelector('.wa-note')?.remove();
+  const note = el('div', 'msg wa-note', 'Sending to WhatsApp');
+  card.body.append(note);
+  if (!entry.result.fits) {
+    note.classList.add('warn');
+    note.textContent = 'Still over the WhatsApp limit. Trim it shorter, then send again.';
+    return null;
+  }
+  card.button.disabled = true;
+  try {
+    const sent = await sendStickerToWhatsApp(entry.result.blob, (text) => {
+      note.textContent = text;
+    });
+    note.textContent =
+      sent.favourite && sent.sent
+        ? 'In WhatsApp: in your sticker favourites and in your chat with yourself.'
+        : sent.favourite
+          ? 'In WhatsApp: in your sticker favourites.'
+          : 'In WhatsApp: in your chat with yourself. Tap it there to add it to favourites.';
+    return sent;
+  } catch (e) {
+    note.classList.add('warn');
+    note.textContent = e.message || String(e);
+    if (e.tabId != null && (e.code === 'needs-link' || e.code === 'not-ready')) {
+      const open = el('button', 'link', 'Open the WhatsApp tab');
+      open.type = 'button';
+      open.addEventListener('click', () => showWhatsAppTab(e.tabId));
+      note.append(' ', open);
+    }
+    return null;
+  } finally {
+    card.button.disabled = false;
+  }
+}
+
+function enqueue(preset, task = exportOne) {
   state.pending++;
   $('exportAll').disabled = true;
-  const run = state.queue.then(() => exportOne(preset));
+  const run = state.queue.then(() => task(preset));
   state.queue = run
     .catch(() => {})
     .then(() => {

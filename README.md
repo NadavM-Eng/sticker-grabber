@@ -25,6 +25,18 @@ To have Brave load it on every start without the extensions page, run
 - **Pick on page**, in the toolbar popup: hover to highlight, click to grab.
 - **Open a file**: drop, paste or choose a file. Pasting an image address works too.
 
+## Straight into WhatsApp
+
+On the WhatsApp tile, press **Send to WhatsApp**. The sticker is exported and put into WhatsApp in one
+go, through the WhatsApp Web tab of the same browser (opened in the background if needed; it must be
+linked to your phone once). It is uploaded exactly as exported, so it stays animated, then added to
+your sticker favourites, which sync to your phone, and sent to your own "message yourself" chat. No
+other chat is touched. The right-click menu also has **Send to WhatsApp as a sticker**, which does all
+of it from the page.
+
+This uses WhatsApp Web's internal code, which is not a public interface. If WhatsApp changes it, the
+button reports that and nothing is sent; **Download** still works.
+
 ## Edit
 
 Trim the start and end, drag on the preview to crop, change speed, choose whether a square sticker keeps
@@ -63,6 +75,7 @@ encoders are written here:
 | `lib/gif.js`, `lib/apng.js` | GIF and animated PNG writers |
 | `lib/webm.js` | VP9 through WebCodecs, plus a small WebM muxer |
 | `lib/exporter.js` | steps quality down until a file fits its limit |
+| `lib/whatsapp.js` | uploads the sticker through WhatsApp Web, favourites it, sends it to yourself |
 | `content.js` | finds media under the cursor, lists the page, pick mode |
 
 ## Design

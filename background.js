@@ -2,18 +2,22 @@
 // fetching media through the source tab when a direct download is refused.
 
 const MENU_ID = 'sticker-grabber';
+const MENU_WHATSAPP = 'sticker-grabber-whatsapp';
 const MEDIA_LINK = /\.(gif|webp|apng|png|avif|jpe?g|mp4|webm|mov)(\?|#|$)/i;
 
-chrome.runtime.onInstalled.addListener(() => {
+function createMenus() {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: MENU_ID, title: 'Make sticker from this…', contexts: ['all'] });
+    chrome.contextMenus.create({ id: MENU_WHATSAPP, title: 'Send to WhatsApp as a sticker', contexts: ['all'] });
   });
-});
+}
+chrome.runtime.onInstalled.addListener(createMenus);
+chrome.runtime.onStartup.addListener(createMenus);
 
-async function openEditor(candidate, tab, frameId) {
+async function openEditor(candidate, tab, frameId, auto = null) {
   const id = crypto.randomUUID();
   const job = candidate
-    ? { url: candidate.url, kind: candidate.kind || null, tabId: tab?.id ?? null, frameId: frameId ?? 0, page: tab?.url || '' }
+    ? { url: candidate.url, kind: candidate.kind || null, tabId: tab?.id ?? null, frameId: frameId ?? 0, page: tab?.url || '', auto }
     : { url: null, missed: true };
   let hash = `#job=${id}`;
   try {
@@ -29,7 +33,7 @@ async function openEditor(candidate, tab, frameId) {
 }
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId !== MENU_ID) return;
+  if (info.menuItemId !== MENU_ID && info.menuItemId !== MENU_WHATSAPP) return;
   let candidate = null;
   if (info.srcUrl && (info.mediaType === 'image' || info.mediaType === 'video')) {
     candidate = { url: info.srcUrl, kind: info.mediaType };
@@ -45,7 +49,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     }
   }
   if (!candidate && info.linkUrl && MEDIA_LINK.test(info.linkUrl)) candidate = { url: info.linkUrl };
-  await openEditor(candidate, tab, info.frameId);
+  await openEditor(candidate, tab, info.frameId, info.menuItemId === MENU_WHATSAPP ? 'whatsapp' : null);
 });
 
 // Runs inside the source page, so it sees what the page sees: its cookies,
