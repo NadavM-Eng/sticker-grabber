@@ -22,7 +22,7 @@
         s2.innerHTML = '<x-player style="display:block"></x-player>';
         const s3 = s2.querySelector('x-player').attachShadow({ mode: 'open' });
         s3.innerHTML =
-          '<div style="position:relative;width:300px;height:300px"><img width="300" height="300" src="../icons/icon128.png?n=' + i + '"><div style="position:absolute;inset:0"></div></div>';
+          '<div style="position:relative;width:300px;height:300px"><img width="300" height="300" src="../../icons/icon128.png?n=' + i + '"><div style="position:absolute;inset:0"></div></div>';
         feed.append(post);
       }
       // Stand-in for the extension API so content.js runs as a plain script.
@@ -35,6 +35,6 @@
         },
       };
     </script>
-    <script src="../content.js"></script>
+    <script src="../../content.js"></script>
   </body>
 </html>

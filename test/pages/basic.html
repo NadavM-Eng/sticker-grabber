@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Capture test page</title>
+    <style>
+      body { margin: 0; font-family: sans-serif; }
+      .cell { position: relative; width: 200px; height: 160px; margin: 12px; }
+      .cell img, .cell video, .cell svg { width: 200px; height: 160px; object-fit: contain; display: block; }
+      .overlay { position: absolute; inset: 0; }
+      #background { background: url('../fixtures/photo.webp') center / cover; }
+      #pseudo::before { content: ''; position: absolute; inset: 0; background: url('../fixtures/still.png') center / contain no-repeat; }
+    </style>
+  </head>
+  <body>
+    <!-- One of each way a page can show a picture. test/run.mjs checks that the
+         extension finds the right file under the cursor and in the page scan. -->
+    <div class="cell"><img id="plain" src="../fixtures/quad.gif" alt="" /></div>
+    <div class="cell" id="covered"><img src="../fixtures/alpha.gif" alt="" /><div class="overlay"></div></div>
+    <div class="cell" id="background"></div>
+    <div class="cell" id="pseudo"></div>
+    <div class="cell"><video id="video" src="../fixtures/clip.mp4" muted loop></video></div>
+    <div class="cell">
+      <picture id="picture"><source srcset="../fixtures/anim.png" type="image/png" /><img src="../fixtures/still.jpg" alt="" /></picture>
+    </div>
+    <div class="cell">
+      <svg id="svg" viewBox="0 0 200 160"><image href="../fixtures/still.jpg" width="200" height="160" /></svg>
+    </div>
+    <img src="../fixtures/tiny.png" width="1" height="1" alt="" />
+    <p id="text" style="margin: 12px; width: 200px; height: 40px">Just words, no picture here.</p>
+    <a href="../fixtures/clip.webm">a linked video</a>
+  </body>
+</html>
