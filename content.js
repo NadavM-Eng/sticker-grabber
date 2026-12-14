@@ -2,7 +2,14 @@
 // lists all media on the page for the popup, and provides a click-to-pick mode.
 
 (() => {
-  if (window.__stickerGrabber) return;
+  // A newer copy injected by the popup replaces an older one that the page already had.
+  const VERSION = 2;
+  if (window.__stickerGrabber?.version >= VERSION) return;
+  try {
+    window.__stickerGrabber?.stopPicker?.();
+  } catch {
+    /* older copy: nothing to stop */
+  }
 
   const ANIM_HINT = /\.(gif|apng|gifv|mp4|webm|mov)(\?|#|$)|animated|giphy|tenor/i;
   const MEDIA_LINK = /\.(gif|webp|apng|mp4|webm)(\?|#|$)/i;
@@ -15,18 +22,27 @@
     }
   };
 
+  // While pick mode follows the mouse, the same elements are asked again and again.
+  // Remember their background images for a moment instead of recomputing styles.
+  let styleCache = null;
+
   function backgroundUrls(el, pseudo) {
+    const key = pseudo || 'self';
+    const cached = styleCache?.get(el);
+    if (cached && key in cached) return cached[key];
     let value;
     try {
       value = getComputedStyle(el, pseudo).backgroundImage;
     } catch {
       return [];
     }
-    if (!value || value === 'none') return [];
     const out = [];
-    const re = /url\((["']?)(.*?)\1\)/g;
-    let m;
-    while ((m = re.exec(value))) out.push(m[2]);
+    if (value && value !== 'none') {
+      const re = /url\((["']?)(.*?)\1\)/g;
+      let m;
+      while ((m = re.exec(value))) out.push(m[2]);
+    }
+    if (styleCache) styleCache.set(el, { ...(cached || {}), [key]: out });
     return out;
   }
 
@@ -64,12 +80,33 @@
     return out;
   }
 
-  function elementsAt(x, y, root = document, out = []) {
-    for (const el of root.elementsFromPoint(x, y)) {
-      if (out.includes(el) || el.dataset?.stickerGrabber) continue;
-      if (el.shadowRoot) elementsAt(x, y, el.shadowRoot, out);
-      if (!out.includes(el)) out.push(el);
-    }
+  // Everything under a point, deepest first, looking inside shadow roots too.
+  // A shadow root's own answer includes its host and the host's ancestors, so
+  // each root is visited once; without that this never ends on sites built from
+  // web components (Reddit, for one).
+  function elementsAt(x, y) {
+    const seen = new Set();
+    const roots = new Set();
+    const out = [];
+    const visit = (root) => {
+      if (roots.has(root) || roots.size >= 80) return;
+      roots.add(root);
+      let list;
+      try {
+        list = root.elementsFromPoint(x, y);
+      } catch {
+        return;
+      }
+      for (const el of list) {
+        if (seen.has(el) || el.dataset?.stickerGrabber) continue;
+        if (el.shadowRoot) visit(el.shadowRoot);
+        if (!seen.has(el)) {
+          seen.add(el);
+          out.push(el);
+        }
+      }
+    };
+    visit(document);
     return out;
   }
 
@@ -122,9 +159,11 @@
   function stopPicker() {
     if (!picker) return;
     picker.abort.abort();
+    cancelAnimationFrame(picker.frame);
     picker.box.remove();
     picker.tip.remove();
     picker = null;
+    styleCache = null;
   }
 
   function startPicker() {
@@ -145,24 +184,40 @@
     const abort = new AbortController();
     const opts = { capture: true, signal: abort.signal };
     let current = null;
+    let pointer = null;
+    styleCache = new WeakMap();
+    const state = { box, tip, abort, frame: 0 };
 
+    // At most one lookup per frame, however fast the mouse moves.
+    const highlight = () => {
+      state.frame = 0;
+      if (!pointer) return;
+      try {
+        current = findAt(pointer.x, pointer.y)[0] || null;
+      } catch {
+        current = null;
+      }
+      if (!current) {
+        box.style.display = 'none';
+        return;
+      }
+      const r = current.rect;
+      box.style.display = 'block';
+      box.style.left = `${r.left}px`;
+      box.style.top = `${r.top}px`;
+      box.style.width = `${r.width}px`;
+      box.style.height = `${r.height}px`;
+    };
     addEventListener(
       'mousemove',
       (e) => {
-        current = findAt(e.clientX, e.clientY)[0] || null;
-        if (!current) {
-          box.style.display = 'none';
-          return;
-        }
-        const r = current.rect;
-        box.style.display = 'block';
-        box.style.left = `${r.left}px`;
-        box.style.top = `${r.top}px`;
-        box.style.width = `${r.width}px`;
-        box.style.height = `${r.height}px`;
+        pointer = { x: e.clientX, y: e.clientY };
+        if (!state.frame) state.frame = requestAnimationFrame(highlight);
       },
       opts,
     );
+    // Pages change under the cursor while scrolling; drop remembered styles.
+    addEventListener('scroll', () => (styleCache = new WeakMap()), { ...opts, passive: true });
     const swallow = (e) => {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -182,7 +237,7 @@
       opts,
     );
     addEventListener('keydown', (e) => e.key === 'Escape' && (swallow(e), stopPicker()), opts);
-    picker = { box, tip, abort };
+    picker = state;
   }
 
   // ---- wiring -------------------------------------------------------------
@@ -204,5 +259,5 @@
     return false;
   });
 
-  window.__stickerGrabber = { scan, startPicker, stopPicker };
+  window.__stickerGrabber = { version: VERSION, scan, startPicker, stopPicker, findAt };
 })();

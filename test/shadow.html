@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>shadow test</title>
+    <style>
+      body { margin: 0; font-family: sans-serif; }
+    </style>
+  </head>
+  <body>
+    <!-- Mimics sites built from web components (Reddit): content lives in nested shadow roots,
+         and the image sits under a transparent overlay. Pick mode must not loop here. -->
+    <div id="feed"></div>
+    <script>
+      const feed = document.getElementById('feed');
+      for (let i = 0; i < 40; i++) {
+        const post = document.createElement('x-post');
+        post.style.cssText = 'display:block;width:320px;height:320px;margin:8px';
+        const s1 = post.attachShadow({ mode: 'open' });
+        s1.innerHTML = '<x-media style="display:block;width:300px;height:300px"></x-media>';
+        const s2 = s1.querySelector('x-media').attachShadow({ mode: 'open' });
+        s2.innerHTML = '<x-player style="display:block"></x-player>';
+        const s3 = s2.querySelector('x-player').attachShadow({ mode: 'open' });
+        s3.innerHTML =
+          '<div style="position:relative;width:300px;height:300px"><img width="300" height="300" src="../icons/icon128.png?n=' + i + '"><div style="position:absolute;inset:0"></div></div>';
+        feed.append(post);
+      }
+      // Stand-in for the extension API so content.js runs as a plain script.
+      window.__sent = [];
+      window.__listeners = [];
+      window.chrome = {
+        runtime: {
+          onMessage: { addListener: (fn) => window.__listeners.push(fn) },
+          sendMessage: (m) => window.__sent.push(m),
+        },
+      };
+    </script>
+    <script src="../content.js"></script>
+  </body>
+</html>
