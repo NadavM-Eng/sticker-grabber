@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sticker Grabber</title>
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="top">
+      <h1>Sticker Grabber</h1>
+      <div class="right">
+        <button class="pill small" id="pick" type="button" title="Click any GIF, sticker or video on the page">Pick on page</button>
+        <button class="pill small" id="open" type="button" title="Open the editor to drop in a file">Open a file</button>
+      </div>
+    </header>
+    <div class="row">
+      <button class="pill small" id="animatedOnly" type="button" aria-pressed="false"><span class="led"></span>Animations only</button>
+      <span id="status" class="meta">Looking through this page</span>
+    </div>
+    <div id="grid"></div>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

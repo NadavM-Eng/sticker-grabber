@@ -1,0 +1,208 @@
+// Runs in every page. Finds media under the cursor (even beneath overlays),
+// lists all media on the page for the popup, and provides a click-to-pick mode.
+
+(() => {
+  if (window.__stickerGrabber) return;
+
+  const ANIM_HINT = /\.(gif|apng|gifv|mp4|webm|mov)(\?|#|$)|animated|giphy|tenor/i;
+  const MEDIA_LINK = /\.(gif|webp|apng|mp4|webm)(\?|#|$)/i;
+
+  const abs = (u) => {
+    try {
+      return new URL(u, document.baseURI).href;
+    } catch {
+      return null;
+    }
+  };
+
+  function backgroundUrls(el, pseudo) {
+    let value;
+    try {
+      value = getComputedStyle(el, pseudo).backgroundImage;
+    } catch {
+      return [];
+    }
+    if (!value || value === 'none') return [];
+    const out = [];
+    const re = /url\((["']?)(.*?)\1\)/g;
+    let m;
+    while ((m = re.exec(value))) out.push(m[2]);
+    return out;
+  }
+
+  function describe(url, kind, w, h, el) {
+    const full = abs(url);
+    if (!full || /^(about|javascript):/i.test(full)) return null;
+    const rect = el?.getBoundingClientRect?.();
+    return {
+      url: full,
+      kind,
+      w: Math.round(w || 0),
+      h: Math.round(h || 0),
+      shownW: Math.round(rect?.width || 0),
+      shownH: Math.round(rect?.height || 0),
+      animated: kind === 'video' || ANIM_HINT.test(full),
+    };
+  }
+
+  function candidatesFor(el) {
+    const out = [];
+    const add = (c) => c && out.push(c);
+    const tag = el.tagName?.toLowerCase();
+    if (tag === 'img') {
+      add(describe(el.currentSrc || el.src, 'image', el.naturalWidth, el.naturalHeight, el));
+    } else if (tag === 'video') {
+      const src = el.currentSrc || el.src || el.querySelector('source[src]')?.src;
+      if (src) add(describe(src, 'video', el.videoWidth, el.videoHeight, el));
+    } else if (tag === 'image') {
+      const href = el.href?.baseVal || el.getAttribute('href') || el.getAttribute('xlink:href');
+      if (href) add(describe(href, 'image', 0, 0, el));
+    }
+    for (const pseudo of [null, '::before', '::after']) {
+      for (const url of backgroundUrls(el, pseudo)) add(describe(url, 'image', 0, 0, el));
+    }
+    return out;
+  }
+
+  function elementsAt(x, y, root = document, out = []) {
+    for (const el of root.elementsFromPoint(x, y)) {
+      if (out.includes(el) || el.dataset?.stickerGrabber) continue;
+      if (el.shadowRoot) elementsAt(x, y, el.shadowRoot, out);
+      if (!out.includes(el)) out.push(el);
+    }
+    return out;
+  }
+
+  function findAt(x, y) {
+    const found = [];
+    const seen = new Set();
+    for (const el of elementsAt(x, y)) {
+      for (const c of candidatesFor(el)) {
+        if (seen.has(c.url)) continue;
+        seen.add(c.url);
+        c.rect = el.getBoundingClientRect();
+        found.push(c);
+      }
+    }
+    return found;
+  }
+
+  function* allElements(root, budget) {
+    for (const el of root.querySelectorAll('*')) {
+      if (budget.left-- <= 0) return;
+      yield el;
+      if (el.shadowRoot) yield* allElements(el.shadowRoot, budget);
+    }
+  }
+
+  function scan() {
+    const items = new Map();
+    const add = (c) => {
+      if (!c || items.has(c.url)) return;
+      const big = Math.max(c.w, c.h, c.shownW, c.shownH);
+      if (c.kind === 'image' && big > 0 && big < 24) return; // spacers, tracking pixels
+      items.set(c.url, c);
+    };
+    for (const el of allElements(document, { left: 6000 })) {
+      for (const c of candidatesFor(el)) add(c);
+      const tag = el.tagName?.toLowerCase();
+      if (tag === 'source' && el.src && el.parentElement?.tagName === 'VIDEO') {
+        add(describe(el.src, 'video', 0, 0, el.parentElement));
+      }
+      if (tag === 'a' && el.href && MEDIA_LINK.test(el.href)) {
+        add(describe(el.href, /\.(mp4|webm)(\?|#|$)/i.test(el.href) ? 'video' : 'image', 0, 0, el));
+      }
+    }
+    return [...items.values()];
+  }
+
+  // ---- click-to-pick mode -------------------------------------------------
+  let picker = null;
+
+  function stopPicker() {
+    if (!picker) return;
+    picker.abort.abort();
+    picker.box.remove();
+    picker.tip.remove();
+    picker = null;
+  }
+
+  function startPicker() {
+    stopPicker();
+    const box = document.createElement('div');
+    box.dataset.stickerGrabber = '1';
+    box.style.cssText =
+      'position:fixed;z-index:2147483646;pointer-events:none;border:2px dashed #5fae6e;border-radius:14px;' +
+      'box-shadow:0 0 0 100vmax rgba(27,27,26,.45);display:none;box-sizing:border-box;';
+    const tip = document.createElement('div');
+    tip.dataset.stickerGrabber = '1';
+    tip.textContent = 'Click a GIF, sticker or video. Esc cancels.';
+    tip.style.cssText =
+      'position:fixed;z-index:2147483647;top:12px;left:50%;transform:translateX(-50%);pointer-events:none;' +
+      'background:#f4f3ef;color:#1d1d1b;border:1px solid #d3d1ca;box-shadow:0 1px 2px rgba(40,38,30,.05),0 6px 18px rgba(40,38,30,.05);' +
+      'font:500 14px/1.2 Archivo,system-ui,-apple-system,"Segoe UI",sans-serif;padding:11px 16px;border-radius:999px;';
+    document.documentElement.append(box, tip);
+    const abort = new AbortController();
+    const opts = { capture: true, signal: abort.signal };
+    let current = null;
+
+    addEventListener(
+      'mousemove',
+      (e) => {
+        current = findAt(e.clientX, e.clientY)[0] || null;
+        if (!current) {
+          box.style.display = 'none';
+          return;
+        }
+        const r = current.rect;
+        box.style.display = 'block';
+        box.style.left = `${r.left}px`;
+        box.style.top = `${r.top}px`;
+        box.style.width = `${r.width}px`;
+        box.style.height = `${r.height}px`;
+      },
+      opts,
+    );
+    const swallow = (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    for (const type of ['mousedown', 'mouseup', 'pointerdown', 'pointerup']) addEventListener(type, swallow, opts);
+    addEventListener(
+      'click',
+      (e) => {
+        swallow(e);
+        const chosen = findAt(e.clientX, e.clientY)[0] || current;
+        stopPicker();
+        if (chosen) {
+          const { rect, ...candidate } = chosen;
+          chrome.runtime.sendMessage({ type: 'sg-open-editor', candidate });
+        }
+      },
+      opts,
+    );
+    addEventListener('keydown', (e) => e.key === 'Escape' && (swallow(e), stopPicker()), opts);
+    picker = { box, tip, abort };
+  }
+
+  // ---- wiring -------------------------------------------------------------
+  let lastTarget = [];
+  addEventListener(
+    'contextmenu',
+    (e) => {
+      try {
+        lastTarget = findAt(e.clientX, e.clientY).map(({ rect, ...c }) => c);
+      } catch {
+        lastTarget = [];
+      }
+    },
+    true,
+  );
+
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg?.type === 'sg-last-target') reply({ candidates: lastTarget });
+    return false;
+  });
+
+  window.__stickerGrabber = { scan, startPicker, stopPicker };
+})();
