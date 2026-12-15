@@ -278,7 +278,9 @@ export default function uiSuites({ browser, id, base, check, assert, sleep, args
 
     const empty = await browser.open(`${ext}/editor.html`);
     await empty.waitFor('!!window.__editor', 10000);
+    await empty.scheme('light');
     await empty.size(1280, 700);
+    await sleep(400);
     await empty.shot('editor-empty-light');
     await empty.close();
   }
@@ -289,7 +291,9 @@ export default function uiSuites({ browser, id, base, check, assert, sleep, args
     await target.waitFor(`document.readyState === 'complete'`, 15000);
     const page = await browser.open(`${ext}/popup.html?tab=${encodeURIComponent('/test/pages/basic.html')}`);
     await page.size(400, 580);
-    await page.waitFor(`document.querySelectorAll('#grid .item').length > 0`, 15000);
+    await page.waitFor(`document.querySelectorAll('#grid .item').length > 0`, 15000).catch(async () => {
+      throw new Error(`the popup listed nothing; it says: ${await page.eval(`document.getElementById('status').textContent`)}`);
+    });
 
     await check('popup', 'lists what the page holds, animations first, with sizes', async () => {
       const tags = JSON.parse(await page.eval(`JSON.stringify([...document.querySelectorAll('#grid .tag')].map((t) => t.textContent))`));
@@ -305,9 +309,12 @@ export default function uiSuites({ browser, id, base, check, assert, sleep, args
       assert(after < before && after >= 3, `${before} → ${after}`);
       await clickOn(page, '#animatedOnly');
     });
+    // Colours fade over 150 ms when the theme flips; wait for that before each picture.
     await page.scheme('light');
+    await sleep(400);
     await page.shot('popup-light');
     await page.scheme('dark');
+    await sleep(400);
     await page.shot('popup-dark');
     await page.scheme('light');
     await check('popup', 'every tile can be reached by keyboard and has a spoken name', async () => {

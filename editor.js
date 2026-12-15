@@ -782,7 +782,8 @@ $('exportAll').addEventListener('click', async () => {
 });
 
 $('dlOriginal').addEventListener('click', () => {
-  const ext = (state.src.mime || '').split('/')[1]?.replace('jpeg', 'jpg').replace('svg+xml', 'svg') || 'bin';
+  // The file type comes from the site that served it, so only known picture and video endings are used.
+  const ext = { gif: 'gif', webp: 'webp', png: 'png', jpeg: 'jpg', avif: 'avif', bmp: 'bmp', 'svg+xml': 'svg', mp4: 'mp4', webm: 'webm' }[(state.src.mime || '').split('/')[1]] || 'bin';
   download(state.src.blob, `${state.src.name}.${ext}`);
 });
 

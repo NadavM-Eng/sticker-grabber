@@ -101,7 +101,12 @@ async function inject() {
 async function findTab() {
   // Tests open this page as a normal tab and name the page to scan.
   const wanted = new URLSearchParams(location.search).get('tab');
-  if (wanted) return (await chrome.tabs.query({})).find((t) => t.url?.includes(wanted)) || null;
+  // (A browser that has only just started may not report tab addresses yet, so ask a few times.)
+  for (let i = 0; wanted && i < 15; i++) {
+    const found = (await chrome.tabs.query({})).find((t) => t.url?.includes(wanted));
+    if (found) return found;
+    await new Promise((r) => setTimeout(r, 200));
+  }
   const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
   return active || null;
 }
