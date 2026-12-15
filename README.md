@@ -5,6 +5,9 @@ the exact format each app accepts, and can put it straight into WhatsApp. Works 
 
 ![The editor: the picture on the left, WhatsApp and the other targets on the right](docs/editor.jpg)
 
+**Try the editor in your browser, phone included: <https://nadavm-eng.github.io/sticker-grabber/>.** It is the
+same editor with a file you open or paste; grabbing from pages and sending to WhatsApp need the extension.
+
 ## The problem
 
 You see a good GIF and want it as a sticker. The file is the wrong size, too heavy, or not even a GIF

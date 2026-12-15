@@ -204,6 +204,34 @@ export default function uiSuites({ browser, id, base, check, assert, sleep, args
       await helper.close();
     });
 
+    await check('editor', 'as a plain website: opens, exports for WhatsApp, and does not offer what only the extension can do', async () => {
+      const home = await browser.open(`${base}/index.html`);
+      await home.waitFor(`location.pathname.endsWith('/editor.html') && !!window.__editor`, 15000);
+      assert(/Everything stays on this device/.test(await home.eval(`document.getElementById('emptyHint').textContent`)), 'website hint');
+      await home.close();
+      const web = await browser.open(`${base}/editor.html?src=test/fixtures/quad.gif`);
+      await web.waitFor('!!window.__editor?.state.src', 20000);
+      await web.size(375, 800);
+      const label = await web.eval(`document.querySelector('[data-preset="whatsapp"] .tile-head button').textContent`);
+      assert(label === 'Export', `WhatsApp button says "${label}"`);
+      assert(/sticker-maker app/.test(await web.eval(`document.querySelector('[data-preset="whatsapp"] details').textContent`)), 'how-to for the phone');
+      await web.eval(`document.querySelector('[data-preset="whatsapp"] .tile-head button').click()`);
+      await web.waitFor(`!!document.querySelector('[data-preset="whatsapp"] .big')`, 30000);
+      const done = await web.eval(`(() => { const t = document.querySelector('[data-preset="whatsapp"]'); return t.querySelector('.verdict').textContent + ' | ' + t.querySelector('.btn-row button').textContent + ' | ' + !!t.querySelector('.wa-note'); })()`);
+      assert(/under the 500 KB limit/.test(done) && /Download \.webp/.test(done) && /false$/.test(done), done);
+      // Touch: a finger drag on the picture crops, like the mouse does.
+      const [x, y, w, h] = await rect(web, '#view');
+      const touch = (type, px, py) => web.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: px, y: py }] });
+      await touch('touchStart', x + w * 0.2, y + h * 0.2);
+      await touch('touchMove', x + w * 0.5, y + h * 0.5);
+      await touch('touchMove', x + w * 0.8, y + h * 0.8);
+      await touch('touchEnd');
+      const c = await crop(web);
+      assert(c && c.w > 80 && c.h > 40, `finger crop: ${JSON.stringify(c)}`);
+      await web.shot('website-375');
+      await web.close();
+    });
+
     await check('editor', 'a still image hides the timing controls and refuses video with a reason', async () => {
       const still = await openEditor('still.png');
       const facts = await still.eval(`[document.getElementById('transport').hidden, document.getElementById('timeBox').hidden, document.querySelector('[data-preset="webm"] .tile-head button').disabled, document.querySelector('[data-preset="webm"] .tile-head .meta').textContent].join()`);

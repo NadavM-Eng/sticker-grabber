@@ -81,6 +81,10 @@ async function loadBlob(blob, name) {
     state.frame = 0;
     state.elapsed = 0;
     state.playing = true;
+    // Without the frame reader (Safari, older browsers) an animation arrives as its first frame only.
+    if (decoded.frames.length === 1 && !('ImageDecoder' in self) && /gif|webp|png/.test(decoded.mime)) {
+      banner('This browser can only read the first frame of an animation. For animated stickers use Chrome, Brave or Edge.');
+    }
     if (decoded.truncated) {
       banner(
         decoded.kind === 'video'
@@ -122,7 +126,9 @@ async function loadUrl(url, job) {
   setLoading('');
   if (!blob) {
     const streamed = url.startsWith('blob:') ? ' This looks like a streamed video, which cannot be copied.' : '';
-    banner(`Could not get that file. ${problem?.message || ''}${streamed}`);
+    // On the website, other sites usually refuse to hand their files to a page that is not theirs.
+    const blocked = hasChrome ? '' : ' Most sites block this from a web page: save the file and open it here instead.';
+    banner(`Could not get that file. ${problem?.message || ''}${streamed}${blocked}`);
     return;
   }
   await loadBlob(blob, nameFromUrl(url));
@@ -593,7 +599,7 @@ function buildCards() {
 
     const details = el('details', 'more');
     const list = el('ol');
-    for (const step of preset.howto) list.append(el('li', null, step));
+    for (const step of (!hasChrome && preset.howtoWeb) || preset.howto) list.append(el('li', null, step));
     details.append(el('summary', null, 'How to add it'), list);
 
     const staleNote = el('p', 'stale-note', 'Settings changed since this export.');
@@ -834,6 +840,10 @@ addEventListener('paste', (e) => {
   if (/^https?:\/\/\S+$/i.test(text)) loadUrl(text, null);
 });
 
+if (!hasChrome) {
+  // Running as a plain web page (GitHub Pages): no right-click menu and no WhatsApp hand-over here.
+  $('emptyHint').textContent = 'Or paste an image. Everything stays on this device. The browser extension can also grab straight from any page and send to WhatsApp; the link is next to the title.';
+}
 setPlaying(true);
 requestAnimationFrame(tick);
 loadFromLocation();
