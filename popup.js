@@ -1,4 +1,5 @@
 // Toolbar popup: lists every image and video found on the current page.
+// Click one to edit it, or use its small button to send it straight to WhatsApp.
 
 const grid = document.getElementById('grid');
 const status = document.getElementById('status');
@@ -6,34 +7,64 @@ const animatedOnly = document.getElementById('animatedOnly');
 let tab = null;
 let items = [];
 
+const SEND_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l16-7-6 16-3-7z"/></svg>';
+
 function labelFor(item) {
-  if (item.kind === 'video') return 'video';
-  const m = /\.(gif|webp|apng|png|avif|jpe?g|svg)(\?|#|$)/i.exec(item.url);
-  if (m) return m[1].toLowerCase();
-  return item.url.startsWith('data:') ? 'data' : item.url.startsWith('blob:') ? 'blob' : 'image';
+  let kind = 'image';
+  if (item.kind === 'video') kind = 'video';
+  else {
+    const m = /\.(gif|webp|apng|png|avif|jpe?g|svg)(\?|#|$)/i.exec(item.url);
+    if (m) kind = m[1].toLowerCase();
+  }
+  const w = item.w || item.shownW;
+  const h = item.h || item.shownH;
+  return w && h ? `${kind} · ${w}×${h}` : kind;
+}
+
+/** Hands the picture to a new editor tab. `auto` makes the editor send it to WhatsApp by itself. */
+async function openEditor(item, auto = null) {
+  const { frameId, ...candidate } = item;
+  const id = crypto.randomUUID();
+  try {
+    await chrome.storage.session.set({
+      [`job:${id}`]: { url: candidate.url, tabId: tab.id, frameId: frameId ?? 0, auto },
+    });
+  } catch {
+    // An enormous picture embedded in the page itself does not fit in session storage.
+    await chrome.storage.session.set({ [`job:${id}`]: { url: null, tooBig: true } });
+  }
+  await chrome.tabs.create({ url: chrome.runtime.getURL(`editor.html#job=${id}`), index: tab.index + 1, openerTabId: tab.id });
+  window.close();
 }
 
 function render() {
   grid.textContent = '';
   const only = animatedOnly.getAttribute('aria-pressed') === 'true';
   const shown = items.filter((i) => !only || i.animated || /\.webp(\?|#|$)/i.test(i.url));
-  status.textContent = shown.length
-    ? `${shown.length} found. Click one.`
-    : 'Nothing found. Try “Pick on page”.';
+  status.textContent = shown.length ? `${shown.length} found. Click one.` : 'Nothing found. Try “Pick on page”.';
   for (const item of shown) {
-    const button = document.createElement('button');
-    button.className = 'item';
-    button.title = item.url.slice(0, 300);
+    const cell = document.createElement('div');
+    cell.className = 'item';
+
+    const open = document.createElement('button');
+    open.className = 'open';
+    open.type = 'button';
+    open.title = item.url.slice(0, 300);
     let media;
     if (item.kind === 'video') {
+      // A page can hold dozens of clips: show the first frame, play only the one under the pointer.
       media = document.createElement('video');
       media.muted = true;
       media.loop = true;
-      media.autoplay = true;
+      media.preload = 'metadata';
       media.playsInline = true;
+      open.addEventListener('pointerenter', () => media.play?.().catch(() => {}));
+      open.addEventListener('pointerleave', () => media.pause?.());
     } else {
       media = document.createElement('img');
       media.loading = 'lazy';
+      media.alt = '';
       media.referrerPolicy = 'no-referrer';
     }
     media.src = item.url;
@@ -46,18 +77,20 @@ function render() {
     const tag = document.createElement('span');
     tag.className = 'tag';
     tag.textContent = labelFor(item);
-    button.append(media, tag);
-    button.addEventListener('click', async () => {
-      const { frameId, ...candidate } = item;
-      await chrome.runtime.sendMessage({
-        type: 'sg-open-editor',
-        candidate,
-        frameId,
-        tab: { id: tab.id, index: tab.index, url: tab.url },
-      });
-      window.close();
-    });
-    grid.append(button);
+    open.setAttribute('aria-label', `Edit ${labelFor(item)}`);
+    open.append(media, tag);
+    open.addEventListener('click', () => openEditor(item));
+
+    const send = document.createElement('button');
+    send.className = 'send';
+    send.type = 'button';
+    send.title = 'Send to WhatsApp as a sticker';
+    send.setAttribute('aria-label', 'Send to WhatsApp as a sticker');
+    send.innerHTML = SEND_ICON;
+    send.addEventListener('click', () => openEditor(item, 'whatsapp'));
+
+    cell.append(open, send);
+    grid.append(cell);
   }
 }
 
@@ -65,8 +98,16 @@ async function inject() {
   await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['content.js'] });
 }
 
+async function findTab() {
+  // Tests open this page as a normal tab and name the page to scan.
+  const wanted = new URLSearchParams(location.search).get('tab');
+  if (wanted) return (await chrome.tabs.query({})).find((t) => t.url?.includes(wanted)) || null;
+  const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return active || null;
+}
+
 async function init() {
-  [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  tab = await findTab();
   try {
     await inject();
     const results = await chrome.scripting.executeScript({

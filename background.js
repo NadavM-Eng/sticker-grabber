@@ -17,16 +17,15 @@ chrome.runtime.onStartup.addListener(createMenus);
 async function openEditor(candidate, tab, frameId, auto = null) {
   const id = crypto.randomUUID();
   const job = candidate
-    ? { url: candidate.url, kind: candidate.kind || null, tabId: tab?.id ?? null, frameId: frameId ?? 0, page: tab?.url || '', auto }
+    ? { url: candidate.url, tabId: tab?.id ?? null, frameId: frameId ?? 0, auto }
     : { url: null, missed: true };
-  let hash = `#job=${id}`;
   try {
     await chrome.storage.session.set({ [`job:${id}`]: job });
   } catch {
     // Usually an enormous data: URL that does not fit in session storage.
     await chrome.storage.session.set({ [`job:${id}`]: { url: null, tooBig: true } });
   }
-  const create = { url: chrome.runtime.getURL(`editor.html${hash}`) };
+  const create = { url: chrome.runtime.getURL(`editor.html#job=${id}`) };
   if (tab?.index != null) create.index = tab.index + 1;
   if (tab?.id != null) create.openerTabId = tab.id;
   await chrome.tabs.create(create);
@@ -66,19 +65,32 @@ async function fetchInPage(url) {
       reader.onerror = () => reject(reader.error);
       reader.readAsDataURL(blob);
     });
-    return { dataUrl, type: blob.type };
+    return { dataUrl };
   } catch (e) {
     return { error: String(e?.message || e) };
   }
 }
 
+// Pick mode runs in every frame of a page; when one frame is done, end it in the others too.
+function stopPickerEverywhere(tabId) {
+  chrome.scripting
+    .executeScript({ target: { tabId, allFrames: true }, func: () => window.__stickerGrabber?.stopPicker() })
+    .catch(() => {});
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type === 'sg-stop-picker') {
+    if (sender.tab?.id != null) stopPickerEverywhere(sender.tab.id);
+    return false;
+  }
   if (msg?.type === 'sg-open-editor') {
-    const tab = sender.tab || msg.tab || null;
-    openEditor(msg.candidate || null, tab, sender.frameId ?? msg.frameId ?? 0).then(() => reply({ ok: true }));
+    if (sender.tab?.id != null) stopPickerEverywhere(sender.tab.id);
+    openEditor(msg.candidate || null, sender.tab || null, sender.frameId ?? 0).then(() => reply({ ok: true }));
     return true;
   }
   if (msg?.type === 'sg-fetch-via-tab') {
+    // Only our own pages may ask: this fetch runs signed in, inside another site's tab.
+    if (!sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
     chrome.scripting
       .executeScript({ target: { tabId: msg.tabId, frameIds: [msg.frameId ?? 0] }, func: fetchInPage, args: [msg.url] })
       .then((results) => reply(results?.[0]?.result || { error: 'The page did not answer.' }))

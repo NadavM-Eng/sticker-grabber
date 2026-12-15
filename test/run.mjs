@@ -74,7 +74,7 @@ function startServer() {
 class Browser {
   static async launch(exe, extension) {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'sticker-grabber-test-'));
-    const flags = [`--load-extension=${extension}`, `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-search-engine-choice-screen', '--window-size=1280,900', 'about:blank'];
+    const flags = [`--load-extension=${extension}`, `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-search-engine-choice-screen', '--host-resolver-rules=MAP web.whatsapp.com 127.0.0.1', '--window-size=1280,900', 'about:blank'];
     if (!args.headed) flags.unshift('--headless=new');
     const proc = spawn(exe, flags, { stdio: 'ignore' });
     const portFile = path.join(profile, 'DevToolsActivePort');
@@ -269,12 +269,17 @@ async function captureTests(browser, id, base) {
     ['#video', 'clip.mp4', 'a video'],
     ['#picture img', 'anim.png', 'a <picture> source'],
     ['#svg', 'still.jpg', 'an SVG <image>'],
+    ['#lazy', 'whitebg.png', 'the background behind a lazy <img> that has no address yet'],
   ]) {
     await check('capture', `under the cursor: ${why}`, async () => {
       const found = await at(selector);
       assert(found[0]?.url.includes(want), `got ${found.map((c) => c.url.split('/').pop())}`);
     });
   }
+  await check('capture', 'an <img> without an address is not mistaken for the page itself', async () => {
+    const urls = JSON.parse(await basic.eval('JSON.stringify(__stickerGrabber.scan().map((c) => c.url))', id));
+    assert(!urls.some((u) => u.endsWith('basic.html')), 'the page address was listed as a picture');
+  });
   await check('capture', 'nothing under the cursor on plain text', async () => {
     assert((await at('#text')).length === 0, 'found media where there is none');
   });
@@ -323,6 +328,37 @@ async function captureTests(browser, id, base) {
     assert((await shadow.eval('window.__clicked')) === true, 'page clicks are still swallowed');
   });
   await shadow.close();
+
+  const framed = await browser.open(`${base}/test/pages/frames.html`);
+  await framed.waitFor(`document.readyState === 'complete'`, 15000);
+  const helper = await browser.open(`chrome-extension://${id}/test/suite.html?only=__none__`);
+  const pickEverywhere = () => helper.eval(`chrome.tabs.query({ url: 'http://127.0.0.1/test/pages/frames.html*' }).then(([t]) => chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ['content.js'] }).then(() => chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, func: () => { window.__stickerGrabber.startPicker(); return true; } }))).then((r) => r.filter((x) => x.result === true).length)`); // the same two steps the popup takes
+  const overlays = () => framed.eval(`[document, document.getElementById('inner').contentDocument].map((d) => d.querySelectorAll('[data-sticker-grabber]').length).join()`);
+  const hints = () => framed.eval(`[document, document.getElementById('inner').contentDocument].map((d) => [...d.querySelectorAll('[data-sticker-grabber]')].filter((e) => e.textContent && !e.hidden).length).join()`);
+  await check('capture', 'pick mode on a page with an embedded frame: one hint, and Escape ends it everywhere', async () => {
+    let started = 0;
+    for (let i = 0; i < 10 && started !== 2; i++) {
+      started = await pickEverywhere().catch(() => 0); // the embedded page may still be starting
+      if (started !== 2) await sleep(300);
+    }
+    assert(started === 2, `expected two frames, got ${started}`);
+    assert((await overlays()) === '2,2', `overlays ${await overlays()}`);
+    assert((await hints()) === '1,0', `hints shown: ${await hints()}`);
+    await framed.eval('window.focus()');
+    await framed.key('Escape');
+    await sleep(600);
+    assert((await overlays()) === '0,0', `pick mode still on somewhere: ${await overlays()}`);
+  });
+  await check('capture', 'picking in the page also ends pick mode inside the embedded frame', async () => {
+    await pickEverywhere();
+    const before = new Set((await browser.targets()).map((t) => t.targetId));
+    await framed.click(100, 60);
+    await sleep(800);
+    assert((await overlays()) === '0,0', `pick mode still on somewhere: ${await overlays()}`);
+    for (const t of await browser.targets()) if (!before.has(t.targetId) && t.url.includes('editor.html')) await browser.send('Target.closeTarget', { targetId: t.targetId });
+  });
+  await helper.close();
+  await framed.close();
 }
 
 // -------------------------------------------------------------------- main

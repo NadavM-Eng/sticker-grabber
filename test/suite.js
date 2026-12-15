@@ -7,6 +7,7 @@
 
 import { decodeBlob } from '../lib/decode.js';
 import { defaultSettings, makeJob, planTimeline, targetSize, effectiveCrop } from '../lib/render.js';
+import { encodeWebP } from '../lib/webp.js';
 import { PRESETS } from '../lib/presets.js';
 import { runPreset } from '../lib/exporter.js';
 import { makeZip } from '../lib/zip.js';
@@ -193,6 +194,32 @@ test('timeline rounding does not drift past a limit', async () => {
   }
 });
 
+test('a sliver left at the cut does not push the clip over its limit', async () => {
+  // 290 ms frames at 3x speed: the cut at 3 s leaves a 4 ms piece of the last frame.
+  const src = { frames: Array.from({ length: 40 }, () => ({ duration: 290 })) };
+  for (const [speed, fps, minFrameMs] of [[3, 30, 10], [3, 25, 8], [1.5, 15, 10], [2, 20, 20]]) {
+    const t = planTimeline(src, { ...defaultSettings(src), speed }, { fps, maxDuration: 3000, minFrameMs });
+    assert(t.total <= 3000, `speed ${speed}, ${fps} fps: ${t.total} ms`);
+    assert(t.frames.every((f) => f.duration >= minFrameMs), 'short frame');
+  }
+});
+
+test('a 60 fps animation is not slowed down when it is read', async () => {
+  const frames = [];
+  for (let i = 0; i < 12; i++) {
+    const c = new OffscreenCanvas(64, 64);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = `hsl(${i * 30} 80% 50%)`;
+    ctx.fillRect(0, 0, 64, 64);
+    frames.push({ bitmap: c.transferToImageBitmap(), duration: 16 });
+  }
+  const src = { width: 64, height: 64, frames };
+  const job = makeJob(src, defaultSettings(src), { box: { type: 'max', size: 64 } }, 60);
+  const back = await decodeBlob(await encodeWebP(job, { quality: 0.8 }));
+  const total = back.frames.reduce((n, f) => n + f.duration, 0);
+  assert(near(total, 192, 12), `read back as ${Math.round(total)} ms, should be about 192`);
+});
+
 test('timeline never emits a frame shorter than the minimum', async () => {
   const src = { frames: Array.from({ length: 300 }, (_, i) => ({ duration: i % 3 ? 4 : 1 })) };
   const t = planTimeline(src, defaultSettings(src), { fps: 30, minFrameMs: 8 });
@@ -301,7 +328,7 @@ async function checkExport(src, id, result, settings) {
       assert(w.width === want.w && w.height === want.h, 'WebP canvas size');
       assert(w.frames.length === result.frames, `WebP frames ${w.frames.length} vs ${result.frames}`);
       assert(w.frames.every((f) => f.w === want.w && f.h === want.h && f.x === 0 && f.y === 0), 'WebP frame rectangles');
-      assert(w.frames.every((f) => f.duration >= 8), 'WebP frame shorter than 8 ms');
+      assert(w.frames.every((f) => f.duration > 10), 'WebP frame of 10 ms or less, which browsers play at 100 ms');
       assert(w.frames.every((f) => ['VP8 ', 'VP8L', 'ALPH'].includes(f.inner)), 'WebP frame payload');
       written = w.frames.reduce((n, f) => n + f.duration, 0);
     }

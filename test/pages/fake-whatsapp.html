@@ -1,0 +1,70 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Stand-in for WhatsApp Web</title>
+  </head>
+  <body>
+    <!-- A stand-in for the parts of WhatsApp Web that lib/whatsapp.js calls, so the
+         tests can check OUR logic (who it sends to, how failures are reported)
+         without an account. ?mode= picks the situation. window.__log records calls. -->
+    <script>
+      const mode = new URLSearchParams(location.search).get('mode') || 'ok';
+      const me = { _serialized: '111@c.us' };
+      const meLid = { _serialized: '999@lid' };
+      const favourites = new Set();
+      window.__log = { mode, uploads: 0, favourited: [], sent: [] };
+      if (mode === 'unlinked') document.body.append(document.createElement('canvas'));
+
+      class StickerModel {
+        constructor(props) {
+          Object.assign(this, props);
+          this.mediaObject = { consolidate() {}, resolveWhenConsolidated: async () => {} };
+        }
+        set(props) { Object.assign(this, props); }
+        toDbData() { const { mediaObject, ...rest } = this; return rest; }
+      }
+      const modules = {
+        WAWebUserPrefsMeUser: { getMaybeMePnUser: () => (mode === 'unlinked' ? null : me), getMaybeMeLidUser: () => meLid },
+        WAWebExternalStickerUtils: {
+          validateExternalStickerWebP(buffer) {
+            const b = new Uint8Array(buffer);
+            if (String.fromCharCode(b[0], b[1], b[2], b[3]) !== 'RIFF') throw new Error('Invalid external sticker WebP signature');
+            if (mode === 'bad-timing') throw new Error('Unsupported external sticker animation');
+          },
+        },
+        WAMediaCalculateFilehash: { calculateFilehash: async (buffer) => 'hash-' + buffer.byteLength },
+        WAWebMediaObject: { MediaObject: class {} },
+        WAWebStickerUtils: { parseStickerMetadata: async () => (mode === 'bad-size' ? { fullWidth: 300, fullHeight: 200 } : { fullWidth: 512, fullHeight: 512, isAnimated: true, animationDuration: 1800 }) },
+        WAWebStickerModel: { StickerModel },
+        WAWebMediaInMemoryBlobCache: { InMemoryMediaBlobCache: { put() {} } },
+        WAWebMediaTypes: { DownloadStage: { RESOLVED: 'resolved' } },
+        WAWebMediaMmsV4Upload: {
+          UploadMediaResultKind: { SUCCESS: 'success' },
+          uploadMedia: async () => {
+            window.__log.uploads++;
+            if (mode === 'hang') return new Promise(() => {});
+            return mode === 'upload-fail' ? { kind: 'error' } : { kind: 'success', mediaEntry: { directPath: '/x', encFilehash: 'e', mediaKey: 'k', mediaKeyTimestamp: 1 } };
+          },
+        },
+        WAWebWamEnumUploadOriginType: { UPLOAD_ORIGIN_TYPE: { STICKER_WEB: 1 } },
+        WAWebFavoriteStickerAction: {
+          isStickerFilehashFavorited: (hash) => favourites.has(hash),
+          addStickerToFavorites: (sticker) => { favourites.add(sticker.filehash); window.__log.favourited.push(sticker.filehash); },
+        },
+        WAWebFindChatAction: {
+          // 'wrong-chat' pretends WhatsApp hands back somebody else's chat: nothing may be sent to it.
+          findOrCreateLatestChat: async () => ({ chat: { id: mode === 'wrong-chat' ? { _serialized: 'someone-else@c.us' } : meLid } }),
+        },
+        WAWebSendStickerAction: {
+          sendStickerToChat: async (chat, sticker) => { if (mode === 'send-throws') throw new Error('send broke'); window.__log.sent.push({ to: chat.id._serialized, size: sticker.size, hasPath: !!sticker.directPath }); return { messageSendResult: 'OK' }; },
+        },
+      };
+      window.require = (name) => {
+        if (mode === 'changed' && name === 'WAWebStickerModel') throw new Error('module not found');
+        if (!(name in modules)) throw new Error('module not found: ' + name);
+        return modules[name];
+      };
+    </script>
+  </body>
+</html>

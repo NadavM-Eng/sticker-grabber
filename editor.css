@@ -5,7 +5,7 @@
 .top h1{margin:0;font:500 22px/1.2 var(--font);letter-spacing:-.01em;white-space:nowrap}
 .top .right{display:flex;align-items:center;gap:16px;min-width:0}
 .top .meta{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#banner{margin-top:16px;display:block;width:max-content}
+#banner,#status{margin-top:16px;display:block;width:max-content}
 
 /* empty state */
 #empty{padding-top:40px}
@@ -30,10 +30,15 @@ main{display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr);gap:24px;p
 .viewer .hint{position:absolute;right:14px;bottom:10px;font-size:12.5px;color:var(--muted)}
 
 .transport{display:flex;align-items:center;gap:12px}
+.shape{display:flex;gap:20px;align-items:center}
+#sticker{width:132px;height:132px;flex:none;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line)}
+.shape-ctl{display:flex;flex-direction:column;gap:14px;min-width:0;flex:1}
+.shape-ctl .seg{align-self:flex-start}
+.sl-right{display:inline-flex;align-items:baseline;gap:12px}
+.sl-top .sl-right .link{font-weight:400}
 .transport output{font-size:13px;color:var(--muted);white-space:nowrap;min-width:64px;text-align:right}
 
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px 24px 24px;display:flex;flex-direction:column;gap:16px;min-width:0}
-#trimBox,#speedBox{display:flex;flex-direction:column;gap:16px}
 .panel .lab{font-size:14px;font-weight:500;color:var(--muted)}
 .sl-sep{height:1px;background:var(--line);margin:4px 0}
 .fine{margin:0;font-size:12.5px;color:var(--muted)}
@@ -63,8 +68,12 @@ input[type=range]:focus-visible{outline:none}
 input[type=range]:focus-visible::-webkit-slider-thumb{outline:2px solid var(--accent);outline-offset:2px}
 
 /* export tiles */
-.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
-.tile{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px 24px 24px;display:flex;flex-direction:column;gap:16px;min-width:0}
+/* Tiles differ a lot in height once exported, so they flow in two columns
+   instead of a row grid, which would leave holes. WhatsApp spans both. */
+.tiles{columns:2;column-gap:16px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px 24px 24px;display:flex;flex-direction:column;gap:16px;min-width:0;break-inside:avoid;margin:0 0 16px}
+.tile[data-preset="whatsapp"]{column-span:all}
+.tile[data-preset="whatsapp"] .res{max-width:420px}
 .tile-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .tile-head h2{margin:0;font:500 20px/1.2 var(--font);letter-spacing:-.01em}
 .tile-head .meta{font-size:13px;color:var(--muted);margin-top:2px}
@@ -86,6 +95,17 @@ input[type=range]:focus-visible::-webkit-slider-thumb{outline:2px solid var(--ac
 .over .verdict{color:var(--sig-a);font-weight:500}
 .notes{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted)}
 .tile.stale .res,.tile.stale .verdict,.tile.stale .notes{opacity:.45}
+.stale-note{display:none;margin:0;font-size:12.5px;color:var(--muted)}
+.tile.stale .stale-note{display:block}
+.keys{margin-top:4px}
+
+details.all > summary{list-style:none;display:inline-flex;align-items:center;gap:10px;height:44px;padding:0 20px;border-radius:999px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-size:15px;font-weight:500;user-select:none}
+details.all > summary::-webkit-details-marker{display:none}
+details.all > summary:hover{border-color:var(--line-strong)}
+details.all > summary::after{content:"";width:7px;height:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:translateY(-2px) rotate(45deg);transition:transform .2s}
+details.all[open] > summary::after{transform:translateY(2px) rotate(-135deg)}
+details.all > .tiles{margin-top:16px}
+details.all{margin-bottom:16px}
 
 details.more > summary{list-style:none;display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);cursor:pointer;user-select:none}
 details.more > summary::-webkit-details-marker{display:none}
@@ -95,8 +115,17 @@ details.more[open] > summary::after{transform:translateY(2px) rotate(-135deg)}
 details.more ol{margin:10px 0 0;padding-left:18px;font-size:13px;color:var(--ink-2);display:flex;flex-direction:column;gap:6px}
 
 @media (max-width:980px){
-  main{grid-template-columns:minmax(0,1fr)}
-  .left{max-width:none}
+  /* One column: picture first, then the targets, then the fine controls,
+     so "Send to WhatsApp" is not buried under every slider. */
+  main{display:flex;flex-direction:column;align-items:stretch;gap:16px}
+  .left,.right-col{display:contents}
+  .viewer{order:1}
+  .transport{order:2}
+  #cards{order:3}
+  .left .panel{order:4}
+  #moreBox{order:5}
+  .right-col .btn-row{order:6}
+  .keys{order:7}
 }
 @media (max-width:640px){
   .top{padding-top:20px}
@@ -105,9 +134,13 @@ details.more ol{margin:10px 0 0;padding-left:18px;font-size:13px;color:var(--ink
   .top .meta{display:none}
   .viewer,.panel,.tile,.drop{border-radius:12px}
   .panel,.tile{padding:18px 18px 20px}
-  .tiles{grid-template-columns:minmax(0,1fr);gap:12px}
+  .tiles{columns:1}
+  .tile{margin-bottom:12px}
   .seg{flex:1}
   .seg button{flex:1;padding:0 6px;font-size:13px}
   .viewer .hint{display:none}
-  #banner{width:auto}
+  #banner,#status{width:auto}
+  .shape{gap:14px}
+  #sticker{width:104px;height:104px}
+  .keys{display:none}
 }

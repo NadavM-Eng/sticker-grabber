@@ -26,6 +26,8 @@
     <div class="cell">
       <svg id="svg" viewBox="0 0 200 160"><image href="../fixtures/still.jpg" width="200" height="160" /></svg>
     </div>
+    <!-- lazy loading: the <img> has no address yet, the picture is the background behind it -->
+    <div class="cell" id="lazy" style="background: url('../fixtures/whitebg.png') center / contain no-repeat"><img data-src="later.gif" alt="" /></div>
     <img src="../fixtures/tiny.png" width="1" height="1" alt="" />
     <p id="text" style="margin: 12px; width: 200px; height: 40px">Just words, no picture here.</p>
     <a href="../fixtures/clip.webm">a linked video</a>

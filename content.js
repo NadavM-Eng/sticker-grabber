@@ -3,8 +3,9 @@
 
 (() => {
   // A newer copy injected by the popup replaces an older one that the page already had.
-  const VERSION = 2;
-  if (window.__stickerGrabber?.version >= VERSION) return;
+  // A copy left behind by an extension that has since been reloaded is dead: replace it too.
+  const VERSION = 3;
+  if (window.__stickerGrabber?.version >= VERSION && window.__stickerGrabber.alive?.()) return;
   try {
     window.__stickerGrabber?.stopPicker?.();
   } catch {
@@ -61,12 +62,14 @@
     };
   }
 
-  function candidatesFor(el) {
+  function candidatesFor(el, withStyles = true) {
     const out = [];
     const add = (c) => c && out.push(c);
     const tag = el.tagName?.toLowerCase();
     if (tag === 'img') {
-      add(describe(el.currentSrc || el.src, 'image', el.naturalWidth, el.naturalHeight, el));
+      // No address yet (lazy loading): an empty one would resolve to the page itself.
+      const src = el.currentSrc || el.getAttribute('src');
+      if (src) add(describe(src, 'image', el.naturalWidth, el.naturalHeight, el));
     } else if (tag === 'video') {
       const src = el.currentSrc || el.src || el.querySelector('source[src]')?.src;
       if (src) add(describe(src, 'video', el.videoWidth, el.videoHeight, el));
@@ -74,8 +77,10 @@
       const href = el.href?.baseVal || el.getAttribute('href') || el.getAttribute('xlink:href');
       if (href) add(describe(href, 'image', 0, 0, el));
     }
-    for (const pseudo of [null, '::before', '::after']) {
-      for (const url of backgroundUrls(el, pseudo)) add(describe(url, 'image', 0, 0, el));
+    if (withStyles) {
+      for (const pseudo of [null, '::before', '::after']) {
+        for (const url of backgroundUrls(el, pseudo)) add(describe(url, 'image', 0, 0, el));
+      }
     }
     return out;
   }
@@ -140,8 +145,12 @@
       if (c.kind === 'image' && big > 0 && big < 24) return; // spacers, tracking pixels
       items.set(c.url, c);
     };
-    for (const el of allElements(document, { left: 6000 })) {
-      for (const c of candidatesFor(el)) add(c);
+    // Every element is checked for an image or video of its own; that is cheap.
+    // Asking for computed styles (CSS backgrounds) is not, so only the first
+    // 6000 elements get that.
+    let styled = 0;
+    for (const el of allElements(document, { left: 200000 })) {
+      for (const c of candidatesFor(el, styled++ < 6000)) add(c);
       const tag = el.tagName?.toLowerCase();
       if (tag === 'source' && el.src && el.parentElement?.tagName === 'VIDEO') {
         add(describe(el.src, 'video', 0, 0, el.parentElement));
@@ -174,6 +183,7 @@
       'position:fixed;z-index:2147483646;pointer-events:none;border:2px dashed #5fae6e;border-radius:14px;' +
       'box-shadow:0 0 0 100vmax rgba(27,27,26,.45);display:none;box-sizing:border-box;';
     const tip = document.createElement('div');
+    if (window !== window.top) tip.hidden = true; // one hint per page, not one per embedded frame
     tip.dataset.stickerGrabber = '1';
     tip.textContent = 'Click a GIF, sticker or video. Esc cancels.';
     tip.style.cssText =
@@ -229,14 +239,26 @@
         swallow(e);
         const chosen = findAt(e.clientX, e.clientY)[0] || current;
         stopPicker();
+        // Either message also makes the background end pick mode in the page's other frames.
         if (chosen) {
           const { rect, ...candidate } = chosen;
           chrome.runtime.sendMessage({ type: 'sg-open-editor', candidate });
+        } else {
+          chrome.runtime.sendMessage({ type: 'sg-stop-picker' });
         }
       },
       opts,
     );
-    addEventListener('keydown', (e) => e.key === 'Escape' && (swallow(e), stopPicker()), opts);
+    addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Escape') return;
+        swallow(e);
+        stopPicker();
+        chrome.runtime.sendMessage({ type: 'sg-stop-picker' });
+      },
+      opts,
+    );
     picker = state;
   }
 
@@ -259,5 +281,5 @@
     return false;
   });
 
-  window.__stickerGrabber = { version: VERSION, scan, startPicker, stopPicker, findAt };
+  window.__stickerGrabber = { version: VERSION, alive: () => !!chrome.runtime?.id, scan, startPicker, stopPicker, findAt };
 })();

@@ -1,5 +1,5 @@
 import { decodeBlob, sniffType } from './lib/decode.js';
-import { defaultSettings, effectiveCrop, floodKey } from './lib/render.js';
+import { defaultSettings, effectiveCrop, floodKey, renderFrame } from './lib/render.js';
 import { PRESETS } from './lib/presets.js';
 import { runPreset } from './lib/exporter.js';
 import { makeZip } from './lib/zip.js';
@@ -23,6 +23,8 @@ const state = {
   cards: new Map(), // presetId -> elements
   queue: Promise.resolve(),
   pending: 0,
+  gen: 0, // goes up with every file opened, so work started on an older file is dropped
+  rev: 0, // goes up with every settings change, so a result made meanwhile is marked out of date
 };
 
 const ICON = {
@@ -46,8 +48,8 @@ function banner(text) {
 }
 
 function setLoading(text) {
-  $('loading').textContent = text || '';
-  $('loading').hidden = !text;
+  $('status').textContent = text || '';
+  $('status').hidden = !text;
 }
 
 // ----------------------------------------------------------------- loading
@@ -70,6 +72,7 @@ async function loadBlob(blob, name) {
   setLoading('Reading frames');
   try {
     const decoded = await decodeBlob(blob, {}, (p) => setLoading(`${p.phase} ${p.done} of ${p.total}`));
+    state.gen++;
     for (const entry of state.results.values()) URL.revokeObjectURL(entry.url);
     state.results.clear();
     state.src?.frames.forEach((f) => f.bitmap.close());
@@ -102,6 +105,7 @@ async function loadUrl(url, job) {
     try {
       const res = await fetch(url, { credentials: 'include' });
       if (!res.ok) throw new Error(`The site answered ${res.status}.`);
+      if (Number(res.headers.get('content-length')) > 40 * 1024 * 1024) throw new Error('That file is larger than 40 MB.');
       const got = await res.blob();
       if ((await sniffType(got)) === 'text/html') throw new Error('The site sent a web page instead of the file.');
       blob = got;
@@ -135,6 +139,8 @@ async function loadFromLocation() {
       return banner('Nothing usable under the cursor. Use the toolbar button to list the page, or “Pick on page”.');
     }
     if (job.tooBig) return banner('That image is embedded in the page and too large to pass along. Save it and open the file here.');
+    // Use the order once: reloading or reopening this tab must not send again.
+    if (job.auto) await chrome.storage.session.set({ [key]: { ...job, auto: null } });
     await loadUrl(job.url, job);
     if (job.auto === 'whatsapp' && state.src) enqueue(PRESETS.find((p) => p.id === 'whatsapp'), sendOne);
     return;
@@ -146,6 +152,16 @@ async function loadFromLocation() {
 
 const view = $('view');
 const vctx = view.getContext('2d', { willReadFrequently: true });
+const sticker = $('sticker');
+const sctx = sticker.getContext('2d', { willReadFrequently: true });
+const SQUARE = { type: 'square', size: 512 };
+
+/** The square sticker exactly as an export would draw it: crop, fit, margin, background. */
+function drawSticker() {
+  const { src, settings } = state;
+  const crop = state.drag?.rect && state.drag.rect.w >= 8 && state.drag.rect.h >= 8 ? { ...settings, crop: state.drag.rect } : settings;
+  renderFrame(sctx, 512, 512, src.frames[state.frame].bitmap, effectiveCrop(src, crop), settings, SQUARE, settings.bg);
+}
 
 function drawView() {
   const { src } = state;
@@ -173,6 +189,7 @@ function drawView() {
     vctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
     vctx.setLineDash([]);
   }
+  drawSticker();
 }
 
 /** Fills the slider track up to the thumb, as the design calls for. */
@@ -267,8 +284,8 @@ function showWork() {
   ].join(' · ');
 
   $('transport').hidden = !animated;
-  $('trimBox').hidden = !animated;
-  $('speedBox').hidden = !animated;
+  $('timeBox').hidden = !animated;
+  document.title = `${src.name} · Sticker Grabber`;
   for (const id of ['scrub', 'trimStart', 'trimEnd']) $(id).max = src.frames.length - 1;
   $('trimStart').value = 0;
   $('trimEnd').value = src.frames.length - 1;
@@ -280,8 +297,10 @@ function showWork() {
   $('bgOn').setAttribute('aria-pressed', 'false');
   $('keyTol').value = 28;
   $('keyTolOut').textContent = '28';
+  $('keyColor').value = '#ffffff';
   $('resetCrop').disabled = true;
-  setPlaying(true);
+  // People who asked their system for less motion start paused.
+  setPlaying(!matchMedia('(prefers-reduced-motion: reduce)').matches);
   buildCards();
   drawView();
   updateLabels();
@@ -328,22 +347,52 @@ view.addEventListener('pointerdown', (e) => {
     return;
   }
   view.setPointerCapture(e.pointerId);
-  state.drag = { start: p, rect: null };
+  const c = state.settings.crop;
+  const inside = c && p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h;
+  // Inside the crop: move it. Anywhere else: draw a new one.
+  state.drag = inside ? { start: p, rect: { ...c }, from: { ...c } } : { start: p, rect: null };
 });
 
 view.addEventListener('pointermove', (e) => {
-  if (!state.drag) return;
+  if (!state.drag) {
+    if (state.src && !state.eyedrop) {
+      const c = state.settings.crop;
+      const p = pointerToSource(e);
+      view.style.cursor = c && p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h ? 'move' : '';
+    }
+    return;
+  }
   const p = pointerToSource(e);
   const s = state.drag.start;
-  state.drag.rect = { x: Math.min(s.x, p.x), y: Math.min(s.y, p.y), w: Math.abs(p.x - s.x), h: Math.abs(p.y - s.y) };
+  const { width, height } = state.src;
+  if (state.drag.from) {
+    const f = state.drag.from;
+    state.drag.rect = {
+      x: Math.max(0, Math.min(width - f.w, f.x + p.x - s.x)),
+      y: Math.max(0, Math.min(height - f.h, f.y + p.y - s.y)),
+      w: f.w,
+      h: f.h,
+    };
+  } else {
+    let w = Math.abs(p.x - s.x);
+    let h = Math.abs(p.y - s.y);
+    if (e.shiftKey) {
+      // Square, as large as the drag and the picture allow in that direction.
+      const side = Math.min(Math.max(w, h), p.x < s.x ? s.x : width - s.x, p.y < s.y ? s.y : height - s.y);
+      w = side;
+      h = side;
+    }
+    state.drag.rect = { x: p.x < s.x ? s.x - w : s.x, y: p.y < s.y ? s.y - h : s.y, w, h };
+  }
   drawView();
 });
 
 const endDrag = () => {
   if (!state.drag) return;
-  const rect = state.drag.rect;
+  const { rect, from } = state.drag;
   state.drag = null;
-  if (rect && rect.w >= 8 && rect.h >= 8) {
+  const unmoved = from && rect.x === from.x && rect.y === from.y; // a plain click inside the crop
+  if (rect && rect.w >= 8 && rect.h >= 8 && !unmoved) {
     state.settings.crop = rect;
     $('resetCrop').disabled = false;
     settingsChanged();
@@ -357,6 +406,7 @@ view.addEventListener('pointercancel', endDrag);
 // ---------------------------------------------------------------- controls
 
 function settingsChanged() {
+  state.rev++;
   for (const id of state.results.keys()) state.cards.get(id)?.root.classList.add('stale');
   drawView();
   updateLabels();
@@ -437,6 +487,47 @@ $('bgOn').addEventListener('click', (e) => {
 });
 $('bgColor').addEventListener('input', syncBg);
 
+function setTrim(which, frame) {
+  const s = state.settings;
+  if (which === 'start') s.trimStart = Math.min(frame, s.trimEnd);
+  else s.trimEnd = Math.max(frame, s.trimStart);
+  $('trimStart').value = s.trimStart;
+  $('trimEnd').value = s.trimEnd;
+  settingsChanged();
+}
+$('trimStartHere').addEventListener('click', () => setTrim('start', state.frame));
+$('trimEndHere').addEventListener('click', () => setTrim('end', state.frame));
+
+function stepFrame(by) {
+  const { trimStart: a, trimEnd: b } = state.settings;
+  setPlaying(false);
+  state.frame = Math.max(a, Math.min(b, state.frame + by));
+  state.elapsed = 0;
+  drawView();
+  updateLabels();
+}
+
+addEventListener('keydown', (e) => {
+  if (!state.src || e.ctrlKey || e.metaKey || e.altKey) return;
+  // Sliders and text fields keep all their keys. A button that was just clicked
+  // keeps the focus, so only Space (which presses it) is left to the button.
+  const target = e.target instanceof Element ? e.target : null;
+  if (target?.closest('input, select, textarea, [contenteditable]')) return;
+  if (e.key === ' ' && target?.closest('button, summary, a')) return;
+  const animated = state.src.frames.length > 1;
+  if (e.key === 'Escape' && (state.eyedrop || state.drag)) {
+    setEyedrop(false);
+    state.drag = null;
+    drawView();
+  } else if (animated && e.key === ' ') setPlaying(!state.playing);
+  else if (animated && e.key === 'ArrowRight') stepFrame(1);
+  else if (animated && e.key === 'ArrowLeft') stepFrame(-1);
+  else if (animated && e.key === '[') setTrim('start', state.frame);
+  else if (animated && e.key === ']') setTrim('end', state.frame);
+  else return;
+  e.preventDefault();
+});
+
 $('themeBtn').addEventListener('click', () => {
   const root = document.documentElement;
   const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
@@ -479,8 +570,8 @@ function limitText(spec) {
 }
 
 function buildCards() {
-  const host = $('cards');
-  host.textContent = '';
+  $('cards').textContent = '';
+  $('cardsMore').textContent = '';
   state.cards.clear();
   const still = isStill();
   for (const preset of PRESETS) {
@@ -505,8 +596,9 @@ function buildCards() {
     for (const step of preset.howto) list.append(el('li', null, step));
     details.append(el('summary', null, 'How to add it'), list);
 
-    root.append(head, body, details);
-    host.append(root);
+    const staleNote = el('p', 'stale-note', 'Settings changed since this export.');
+    root.append(head, body, staleNote, details);
+    $(preset.more ? 'cardsMore' : 'cards').append(root);
     state.cards.set(preset.id, { root, button, body, sender });
     button.addEventListener('click', () => enqueue(preset, sender ? sendOne : exportOne));
   }
@@ -595,6 +687,7 @@ async function exportOne(preset) {
   bar.append(fill);
   msg.append(label, bar);
   card.body.append(msg);
+  const { gen, rev } = state;
   try {
     // Snapshot the settings so edits made during a long export do not mix in.
     const settings = structuredClone(state.settings);
@@ -602,9 +695,12 @@ async function exportOne(preset) {
       fill.style.setProperty('--p', `${p.total ? (p.done / p.total) * 100 : 0}%`);
       label.textContent = p.phase;
     });
+    if (gen !== state.gen) return null; // another file was opened meanwhile: this result belongs to the old one
     showResult(preset, result);
+    if (rev !== state.rev) card.root.classList.add('stale'); // settings moved on while this was being made
     return result;
   } catch (e) {
+    if (gen !== state.gen) return null;
     card.body.textContent = '';
     card.body.append(el('div', 'msg warn', e.message || String(e)));
     return null;
@@ -615,11 +711,13 @@ async function exportOne(preset) {
 
 async function sendOne(preset) {
   const card = state.cards.get(preset.id);
+  const { gen } = state;
   let entry = state.results.get(preset.id);
   if (!entry || card.root.classList.contains('stale')) {
     if (!(await exportOne(preset))) return null;
     entry = state.results.get(preset.id);
   }
+  if (gen !== state.gen || !entry) return null;
   card.body.querySelector('.wa-note')?.remove();
   const note = el('div', 'msg wa-note', 'Sending to WhatsApp');
   card.body.append(note);
@@ -658,7 +756,8 @@ async function sendOne(preset) {
 function enqueue(preset, task = exportOne) {
   state.pending++;
   $('exportAll').disabled = true;
-  const run = state.queue.then(() => task(preset));
+  const { gen } = state;
+  const run = state.queue.then(() => (gen === state.gen ? task(preset) : null));
   state.queue = run
     .catch(() => {})
     .then(() => {
@@ -670,11 +769,16 @@ function enqueue(preset, task = exportOne) {
 
 $('exportAll').addEventListener('click', async () => {
   const still = isStill();
+  const { gen } = state;
+  const { name } = state.src;
   const jobs = PRESETS.filter((p) => (still ? p.still : p.anim)).map((p) => enqueue(p));
   const results = (await Promise.all(jobs)).filter(Boolean);
+  if (gen !== state.gen) return;
+  // Do not let a format that failed or is over its limit hide inside the fold.
+  if ($('cardsMore').querySelector('.tile.over, .msg.warn')) $('moreBox').open = true;
   if (!results.length) return;
   const files = results.map((r) => ({ name: fileName(r), blob: r.blob }));
-  download(await makeZip(files), `${state.src.name}-stickers.zip`);
+  download(await makeZip(files), `${name}-stickers.zip`);
 });
 
 $('dlOriginal').addEventListener('click', () => {

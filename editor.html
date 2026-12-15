@@ -25,7 +25,8 @@
         </div>
       </header>
 
-      <div id="banner" class="msg warn" hidden></div>
+      <div id="banner" class="msg warn" role="alert" hidden></div>
+      <div id="status" class="msg" role="status" hidden></div>
 
       <section id="empty">
         <div class="drop">
@@ -35,76 +36,80 @@
             this…”.
           </p>
           <button id="openFile2" class="pill primary" type="button">Choose a file</button>
-          <div id="loading" class="msg" hidden></div>
         </div>
       </section>
 
       <main id="work" hidden>
         <section class="left">
           <div class="viewer" id="stage">
-            <canvas id="view" class="checker"></canvas>
+            <canvas id="view" class="checker" aria-label="The picture you grabbed. Drag on it to crop."></canvas>
             <div class="chips"><span class="chip" id="chipSize"></span></div>
             <div class="hint">Drag to crop</div>
           </div>
 
           <div class="transport" id="transport">
-            <button class="icon-btn" id="play" type="button" aria-label="Pause" title="Play / pause"></button>
+            <button class="icon-btn" id="play" type="button" aria-label="Pause" title="Play or pause (Space)"></button>
             <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Frame" />
             <output id="timeLabel"></output>
           </div>
 
           <div class="panel">
-            <div id="trimBox">
-              <div class="lab">Trim</div>
-              <div class="sl">
-                <div class="sl-top"><span>Start</span><output id="trimStartOut"></output></div>
-                <input id="trimStart" type="range" min="0" max="0" value="0" aria-label="Trim start" />
-              </div>
-              <div class="sl">
-                <div class="sl-top"><span>End</span><output id="trimEndOut"></output></div>
-                <input id="trimEnd" type="range" min="0" max="0" value="0" aria-label="Trim end" />
-              </div>
-              <div class="sl-sep"></div>
-            </div>
-
-            <div class="lab">Shape</div>
-            <div class="rowctl">
-              <span>Square stickers</span>
-              <div class="seg" id="fit" role="group" aria-label="Square stickers">
-                <button type="button" data-value="contain" aria-pressed="true">Keep all</button>
-                <button type="button" data-value="cover" aria-pressed="false">Fill square</button>
-              </div>
-            </div>
-            <div class="sl">
-              <div class="sl-top"><span>Margin</span><output id="marginOut">0<small>px</small></output></div>
-              <input id="margin" type="range" min="0" max="64" step="4" value="0" aria-label="Margin" />
-            </div>
-            <div class="rowctl">
-              <p class="fine">Drag on the preview to crop.</p>
-              <button class="link" id="resetCrop" type="button" disabled>Reset crop</button>
-            </div>
-
-            <div id="speedBox">
-              <div class="sl-sep"></div>
-              <div class="rowctl">
-                <span>Speed</span>
-                <div class="seg" id="speed" role="group" aria-label="Speed">
-                  <button type="button" data-value="0.5" aria-pressed="false">0.5×</button>
-                  <button type="button" data-value="0.75" aria-pressed="false">0.75×</button>
-                  <button type="button" data-value="1" aria-pressed="true">1×</button>
-                  <button type="button" data-value="1.5" aria-pressed="false">1.5×</button>
-                  <button type="button" data-value="2" aria-pressed="false">2×</button>
-                  <button type="button" data-value="3" aria-pressed="false">3×</button>
+            <div class="lab">Sticker shape</div>
+            <div class="shape">
+              <canvas id="sticker" class="checker" width="512" height="512" aria-label="How a square sticker will look"></canvas>
+              <div class="shape-ctl">
+                <div class="seg" id="fit" role="group" aria-label="Square stickers">
+                  <button type="button" data-value="contain" aria-pressed="true">Keep all</button>
+                  <button type="button" data-value="cover" aria-pressed="false">Fill square</button>
+                </div>
+                <div class="sl">
+                  <div class="sl-top"><span>Margin</span><output id="marginOut">0<small>px</small></output></div>
+                  <input id="margin" type="range" min="0" max="64" step="4" value="0" aria-label="Margin" />
                 </div>
               </div>
             </div>
+            <div class="rowctl">
+              <p class="fine">Drag on the picture to crop, drag inside the crop to move it. Shift keeps it square.</p>
+              <button class="link" id="resetCrop" type="button" disabled>Reset crop</button>
+            </div>
+          </div>
 
+          <div class="panel" id="timeBox">
+            <div class="lab">Length</div>
+            <div class="sl">
+              <div class="sl-top">
+                <span>Start</span>
+                <span class="sl-right"><button class="link" id="trimStartHere" type="button" title="Start at the frame showing now ( [ )">Set here</button><output id="trimStartOut"></output></span>
+              </div>
+              <input id="trimStart" type="range" min="0" max="0" value="0" aria-label="Start" />
+            </div>
+            <div class="sl">
+              <div class="sl-top">
+                <span>End</span>
+                <span class="sl-right"><button class="link" id="trimEndHere" type="button" title="End at the frame showing now ( ] )">Set here</button><output id="trimEndOut"></output></span>
+              </div>
+              <input id="trimEnd" type="range" min="0" max="0" value="0" aria-label="End" />
+            </div>
             <div class="sl-sep"></div>
+            <div class="rowctl">
+              <span>Speed</span>
+              <div class="seg" id="speed" role="group" aria-label="Speed">
+                <button type="button" data-value="0.5" aria-pressed="false">0.5×</button>
+                <button type="button" data-value="0.75" aria-pressed="false">0.75×</button>
+                <button type="button" data-value="1" aria-pressed="true">1×</button>
+                <button type="button" data-value="1.5" aria-pressed="false">1.5×</button>
+                <button type="button" data-value="2" aria-pressed="false">2×</button>
+                <button type="button" data-value="3" aria-pressed="false">3×</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
             <div class="lab">Background</div>
             <div class="btn-row">
               <button class="pill" id="keyOn" type="button" aria-pressed="false"><span class="led"></span>Remove plain colour</button>
               <input class="swatch" id="keyColor" type="color" value="#ffffff" aria-label="Colour to remove" />
-              <button class="pill" id="eyedrop" type="button">Pick from preview</button>
+              <button class="pill" id="eyedrop" type="button">Pick from picture</button>
             </div>
             <div class="sl" id="keyTolBox">
               <div class="sl-top"><span>Tolerance</span><output id="keyTolOut">28</output></div>
@@ -119,12 +124,17 @@
         </section>
 
         <section class="right-col">
+          <div id="cards" class="tiles"></div>
+          <details class="all" id="moreBox">
+            <summary>More formats</summary>
+            <div id="cardsMore" class="tiles"></div>
+          </details>
           <div class="btn-row">
             <button id="exportAll" class="pill" type="button">Export all as ZIP</button>
             <button id="dlOriginal" class="pill" type="button">Original file</button>
             <button id="dlFrame" class="pill" type="button">This frame as PNG</button>
           </div>
-          <div id="cards" class="tiles"></div>
+          <p class="fine keys">Space plays and pauses. Arrow keys step one frame. [ and ] set the start and end.</p>
         </section>
       </main>
     </div>

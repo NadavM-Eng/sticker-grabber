@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Grab any GIF, animated image or short video from a page and export it as a WhatsApp, Telegram, Signal, Discord or Slack sticker. Everything runs on your computer.",
   "minimum_chrome_version": "111",
-  "permissions": ["contextMenus", "scripting", "storage", "activeTab"],
+  "permissions": ["contextMenus", "scripting", "storage"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {

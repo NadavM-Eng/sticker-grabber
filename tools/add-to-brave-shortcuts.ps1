@@ -14,7 +14,8 @@ foreach ($path in $shortcuts) {
   if (-not (Test-Path $path)) { "missing   $path"; continue }
   try {
     $link = $shell.CreateShortcut($path)
-    $clean = ($link.Arguments -replace '\s*--load-extension="[^"]*"', '').Trim()
+    # Remove only our own flag: another unpacked extension on the same shortcut stays.
+    $clean = ($link.Arguments -replace ('\s*' + [regex]::Escape($flag)), '').Trim()
     $wanted = if ($Remove) { $clean } else { ("$clean $flag").Trim() }
     if ($link.Arguments -eq $wanted) { "unchanged $path"; continue }
     $link.Arguments = $wanted
