@@ -38,6 +38,8 @@ export default function uiSuites({ browser, id, base, check, assert, sleep, args
 
     await check('editor', 'opens a picture: title, facts, three main targets and six folded away', async () => {
       assert((await page.eval('document.title')).startsWith('quad'), 'tab title');
+      const repo = await page.eval(`(() => { const a = document.getElementById('repoLink'); return [a.href, a.target, a.rel, a.getAttribute('aria-label')].join(' | '); })()`);
+      assert(repo === 'https://github.com/NadavM-Eng/sticker-grabber | _blank | noopener | Sticker Grabber on GitHub', `repo link: ${repo}`);
       const info = await page.eval(`document.getElementById('srcInfo').textContent`);
       assert(/200×120/.test(info) && /12 frames/.test(info) && /GIF/.test(info), `facts line: ${info}`);
       const main = await page.eval(`[...document.querySelectorAll('#cards .tile')].map(t => t.dataset.preset).join()`);
