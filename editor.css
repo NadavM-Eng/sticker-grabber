@@ -95,6 +95,7 @@ input[type=range]:focus-visible::-webkit-slider-thumb{outline:2px solid var(--ac
 .over .verdict{color:var(--sig-a);font-weight:500}
 .notes{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted)}
 .tile.stale .res,.tile.stale .verdict,.tile.stale .notes{opacity:.45}
+.msg .why{color:var(--muted);font-size:12px}
 .stale-note{display:none;margin:0;font-size:12.5px;color:var(--muted)}
 .tile.stale .stale-note{display:block}
 .keys{margin-top:4px}

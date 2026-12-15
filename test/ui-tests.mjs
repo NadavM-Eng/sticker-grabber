@@ -359,7 +359,7 @@ export default function uiSuites({ browser, id, base, check, assert, sleep, args
         const blob = await (await fetch('fixtures/photo.webp')).blob();
         const where = { match: 'http://127.0.0.1/test/pages/fake-whatsapp.html*', url: '${base}/test/pages/fake-whatsapp.html?mode=${mode}', timeoutMs: 2500 };
         const out = { statuses: [] };
-        try { out.result = await sendStickerToWhatsApp(blob, (s) => out.statuses.push(s), where); } catch (e) { out.error = { code: e.code, message: e.message, hasTab: e.tabId != null }; }
+        try { out.result = await sendStickerToWhatsApp(blob, (s) => out.statuses.push(s), where); } catch (e) { out.error = { code: e.code, message: e.message, detail: e.detail, hasTab: e.tabId != null }; }
         const [tab] = await chrome.tabs.query({ url: where.match });
         if (tab) {
           out.active = tab.active;
@@ -391,14 +391,28 @@ export default function uiSuites({ browser, id, base, check, assert, sleep, args
       const o = await run('upload-fail');
       assert(o.error?.code === 'upload' && o.log.favourited.length === 0 && o.log.sent.length === 0, JSON.stringify(o));
     });
-    await check('whatsapp', 'timing WhatsApp refuses, wrong size, and changed internals each get their own message', async () => {
-      const timing = await run('bad-timing');
+    await check('whatsapp', 'wrong size and a missing WhatsApp part each get their own message, naming the step', async () => {
       const size = await run('bad-size');
       const changed = await run('changed');
-      assert(timing.error?.code === 'bad-timing' && /10 seconds/.test(timing.error.message), JSON.stringify(timing.error));
       assert(size.error?.code === 'bad-size', JSON.stringify(size.error));
       assert(changed.error?.code === 'changed' && /has changed/.test(changed.error.message), JSON.stringify(changed.error));
-      for (const o of [timing, size, changed]) assert(o.log.uploads === 0 && o.log.sent.length === 0, 'something went out despite the failure');
+      assert(/register: missing WAWebStickerModel/.test(changed.error.detail), `detail: ${changed.error.detail}`);
+      for (const o of [size, changed]) assert(o.log.uploads === 0 && o.log.sent.length === 0, 'something went out despite the failure');
+    });
+    await check('whatsapp', 'a file WhatsApp would refuse is stopped before anything is opened or sent', async () => {
+      const verdicts = JSON.parse(await page.eval(`(async () => {
+        const { checkSticker, sendStickerToWhatsApp } = await import('../lib/whatsapp.js');
+        const good = new Uint8Array(await (await fetch('fixtures/photo.webp')).arrayBuffer());
+        const fast = good.slice(); // make the first frame 5 ms long
+        for (let at = 12; at + 8 < fast.length; ) { const size = new DataView(fast.buffer).getUint32(at + 4, true); if (String.fromCharCode(...fast.subarray(at, at + 4)) === 'ANMF') { fast[at + 20] = 5; fast[at + 21] = 0; fast[at + 22] = 0; break; } at += 8 + size + (size & 1); }
+        const big = new Uint8Array(600 * 1024); big.set(good); new DataView(big.buffer).setUint32(4, big.length - 8, true);
+        let thrown = '';
+        try { await sendStickerToWhatsApp(new Blob(['not a picture at all']), () => {}, { match: 'http://127.0.0.1/none*', url: 'about:blank' }); } catch (e) { thrown = e.code; }
+        const tabs = (await chrome.tabs.query({ url: 'http://127.0.0.1/none*' })).length;
+        return JSON.stringify({ good: checkSticker(good), fast: checkSticker(fast), big: checkSticker(big), junk: checkSticker(new TextEncoder().encode('not a picture at all')), thrown, tabs });
+      })()`));
+      assert(verdicts.good === null && verdicts.fast === 'bad-timing' && verdicts.big === 'too-big' && verdicts.junk === 'bad-file', JSON.stringify(verdicts));
+      assert(verdicts.thrown === 'bad-file' && verdicts.tabs === 0, JSON.stringify(verdicts));
     });
     await check('whatsapp', 'favourited but the message to yourself failed: reported as done, not as broken', async () => {
       const o = await run('send-throws');

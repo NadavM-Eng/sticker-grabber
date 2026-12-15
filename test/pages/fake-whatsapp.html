@@ -26,13 +26,6 @@
       }
       const modules = {
         WAWebUserPrefsMeUser: { getMaybeMePnUser: () => (mode === 'unlinked' ? null : me), getMaybeMeLidUser: () => meLid },
-        WAWebExternalStickerUtils: {
-          validateExternalStickerWebP(buffer) {
-            const b = new Uint8Array(buffer);
-            if (String.fromCharCode(b[0], b[1], b[2], b[3]) !== 'RIFF') throw new Error('Invalid external sticker WebP signature');
-            if (mode === 'bad-timing') throw new Error('Unsupported external sticker animation');
-          },
-        },
         WAMediaCalculateFilehash: { calculateFilehash: async (buffer) => 'hash-' + buffer.byteLength },
         WAWebMediaObject: { MediaObject: class {} },
         WAWebStickerUtils: { parseStickerMetadata: async () => (mode === 'bad-size' ? { fullWidth: 300, fullHeight: 200 } : { fullWidth: 512, fullHeight: 512, isAnimated: true, animationDuration: 1800 }) },
@@ -60,11 +53,8 @@
           sendStickerToChat: async (chat, sticker) => { if (mode === 'send-throws') throw new Error('send broke'); window.__log.sent.push({ to: chat.id._serialized, size: sticker.size, hasPath: !!sticker.directPath }); return { messageSendResult: 'OK' }; },
         },
       };
-      window.require = (name) => {
-        if (mode === 'changed' && name === 'WAWebStickerModel') throw new Error('module not found');
-        if (!(name in modules)) throw new Error('module not found: ' + name);
-        return modules[name];
-      };
+      // Like the real loader: a part that is not loaded gives null, it does not throw.
+      window.require = (name) => (mode === 'changed' && name === 'WAWebStickerModel' ? null : modules[name] || null);
     </script>
   </body>
 </html>

@@ -741,6 +741,8 @@ async function sendOne(preset) {
   } catch (e) {
     note.classList.add('warn');
     note.textContent = e.message || String(e);
+    // The failing step, for bug reports: WhatsApp Web changes without notice.
+    if (e.detail) note.append(el('small', 'why', ` (${e.detail})`));
     if (e.tabId != null && (e.code === 'needs-link' || e.code === 'not-ready')) {
       const open = el('button', 'link', 'Open the WhatsApp tab');
       open.type = 'button';
